@@ -2753,7 +2753,7 @@
          gErrors: $('g-errors'), gDone: $('g-done'), form: $('c-form'), status: $('c-status'),
          del: $('c-delete'), reply: $('c-reply'), merger: $('c-merger'), find: $('c-member-filter'),
          seats: $('c-seats'), prov: $('c-member-provider'), show: $('c-member-show'), adHoc: $('c-ad-hoc'),
-         ownCalls: $('c-max-calls'), ownExp: $('c-max-explorers')};
+         ownCalls: $('c-max-calls'), ownExp: $('c-max-explorers'), routeBy: $('c-route-by'), order: []};
     return loadCollections();                  // the list came with the page: the editor's data only
   };
   var C = null, open = null;         // the collection whose details are showing
@@ -2763,9 +2763,23 @@
   function explorersFor(n) {
     return Math.max(0, Math.min(limit(c.ownExp, C.settings.max_explorers), maxCalls() - n));
   }
+  // The ticked members in their order (c.order): as saved, a newly ticked one
+  // last. Route mode in order takes them so, the first the primary.
   function picked() {
-    return Array.prototype.filter.call(c.members.querySelectorAll('input'), function (x) { return x.checked; })
+    var on = Array.prototype.filter.call(c.members.querySelectorAll('input'), function (x) { return x.checked; })
       .map(function (x) { return x.value; });
+    c.order = c.order.filter(function (a) { return on.indexOf(a) !== -1; })
+      .concat(on.filter(function (a) { return c.order.indexOf(a) === -1; }));
+    return c.order.slice();
+  }
+  function ordered() { return c.reply.value === 'route' && c.routeBy.value === 'order'; }
+  function moveSeat(a, by) {
+    var i = c.order.indexOf(a), j = i + by;
+    if (i === -1 || j < 0 || j >= c.order.length) return;
+    c.order.splice(i, 1); c.order.splice(j, 0, a);
+    recount();
+    var back = c.seats.querySelector('[data-move="' + by + '"][data-alias="' + CSS.escape(a) + '"]');
+    if (back && !back.disabled) back.focus();
   }
   function recount() {
     var n = picked().length, ex = explorersFor(n);
@@ -2802,8 +2816,18 @@
   // unticks it, as unticking its chip does.
   function drawSeats(ex) {
     c.seats.textContent = '';
-    picked().forEach(function (a) {
-      var seat = el('span', {class: 'seat'}, a);
+    var all = picked(), arrows = ordered() && all.length > 1;
+    all.forEach(function (a, i) {
+      var seat = el('span', {class: 'seat'});
+      if (ordered()) seat.appendChild(el('span', {class: 'k'}, i === 0 ? 'primary' : String(i + 1)));
+      if (arrows) [[-1, '←', 'earlier'], [1, '→', 'later']].forEach(function (m) {
+        var b = el('button', {type: 'button', class: 'seat-move', 'data-move': String(m[0]), 'data-alias': a,
+                              'aria-label': 'Move ' + a + ' ' + m[2], title: 'Move ' + m[2]}, m[1]);
+        b.disabled = i + m[0] < 0 || i + m[0] >= all.length;
+        b.addEventListener('click', function () { moveSeat(a, m[0]); });
+        seat.appendChild(b);
+      });
+      seat.appendChild(document.createTextNode(a));
       if (fact(a).provider) seat.appendChild(el('span', {class: 'k after'}, fact(a).provider));
       var x = el('button', {type: 'button', class: 'seat-x', 'aria-label': 'Remove ' + a + ' from the collection',
                             title: 'Remove from the collection'}, '×');
@@ -2814,7 +2838,7 @@
       seat.appendChild(x);
       c.seats.appendChild(seat);
     });
-    for (var i = 0; i < ex; i++) {
+    for (var i = 0; i < (c.reply.value === 'route' ? 0 : ex); i++) {       // route: no panel, no explorers
       c.seats.appendChild(el('span', {class: 'seat explorer'}, 'explorer' + (c.shape.value ? ' · ' + c.shape.value : '')));
     }
   }
@@ -2926,11 +2950,19 @@
     });
   }
   on('input', 'c-tags', function () { drawTagPicks(); applyTags(); });
-  function showMerger() { $('c-merger-row').hidden = c.reply.value !== 'merged'; }
-  on('change', 'c-reply', showMerger);
+  // What the mode shows: a merger for merged, the pick for route; the explorer
+  // shape only while the collection may have explorers (its own 0: none).
+  function showMode() {
+    $('c-merger-row').hidden = c.reply.value !== 'merged';
+    $('c-route-row').hidden = c.reply.value !== 'route';
+    $('c-shape-row').hidden = c.ownExp.value === '0';
+    recount();
+  }
+  on('change', 'c-reply', showMode);
+  on('change', 'c-route-by', showMode);
   on('change', 'c-shape', recount);          // the explorer seats say their shape
   on('input', 'c-max-calls', recount);
-  on('input', 'c-max-explorers', recount);
+  on('input', 'c-max-explorers', showMode);
   // A collection opens docked beside the list, as a model does (dock): the one
   // clicked, its row marked, or a new one from New collection. Escape or Close
   // puts it away, and the focus goes back to its row.
@@ -2966,20 +2998,22 @@
     drawTagPicks();
     c.find.value = ''; c.show.value = ''; c.prov.value = '';
     $('c-refresh-out').textContent = '';
-    drawMembers(src ? src.members : []);
+    c.order = (src ? src.members : []).slice();
+    drawMembers(c.order);
     c.shape.textContent = '';
     c.shape.appendChild(el('option', {value: ''}, 'automatic'));
     C.shapes.forEach(function (s) {
       var o = el('option', {value: s}, s); if (row && row.shape === s) o.selected = true; c.shape.appendChild(o);
     });
     c.reply.value = row ? row.reply : 'all';
+    c.routeBy.value = row && row.route_by === 'order' ? 'order' : 'record';
     c.merger.textContent = '';
     c.merger.appendChild(el('option', {value: ''}, 'automatic'));
     C.models.forEach(function (alias) {
       var o = el('option', {value: alias}, alias + (fact(alias).provider ? ' · ' + fact(alias).provider : ''));
       if (row && row.merger === alias) o.selected = true; c.merger.appendChild(o);
     });
-    showMerger(); applyTags();
+    applyTags(); showMode();
   }
   // The member list: a table to scan down, one row per model (named by its shortest
   // alias; the name opens its popup, as everywhere), its context and what it can do
@@ -3085,7 +3119,7 @@
     var name = c.name.value.trim().replace(/^bench\//, '');
     post('/api/collection', {name: name, members: picked(), shape: c.shape.value, description: c.desc.value,
                              tags: c.tags.value.split(','), reply: c.reply.value,
-                             merger: c.merger.value, ad_hoc: c.adHoc.checked,
+                             merger: c.merger.value, route_by: c.routeBy.value, ad_hoc: c.adHoc.checked,
                              max_calls: c.ownCalls.value === '' ? null : Number(c.ownCalls.value),
                              max_explorers: c.ownExp.value === '' ? null : Number(c.ownExp.value)}).then(function (r) {
       if (!r.ok) { listErrors(c.errors, r.errors); return; }

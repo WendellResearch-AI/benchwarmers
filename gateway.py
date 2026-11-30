@@ -905,14 +905,19 @@ def fingerprint(name: str, who: str, messages: list[dict]) -> str:
     return hashlib.sha256("\0".join((name, who, system, first)).encode()).hexdigest()[:24]
 
 
-def route_order(aliases: list[str]) -> list[str]:
-    """Best record first: offload.score, the verdicts' rate weighted by how
+def route_order(aliases: list[str], listed: bool = False) -> list[str]:
+    """`listed` (a collection's `route_by: "order"`): the members as the
+    collection lists them, the first the primary, those cooling down last;
+    no rotation. Otherwise best record first: offload.score, the verdicts' rate weighted by how
     many there are, false claims against (one lucky verdict must not outrank
     a long good record; the merger is chosen the same way), then verified
     suite findings, then a connection already paid for. Members cooling down
     after a rate limit or failing their probes go last. Now and then
     (ROTATE) the member whose record is oldest goes first instead, so one
     that stops being picked still gets turns, and with them a record."""
+    if listed:
+        cooling = retiring()
+        return [a for a in aliases if a not in cooling] + [a for a in aliases if a in cooling]
     try:
         used = offload.summary()
     except Exception:                                  # noqa: BLE001
@@ -948,8 +953,9 @@ def route_plan(name: str, ask: dict, who: str) -> dict:
     Raises as run_collection does: TooLarge, ValueError, LookupError."""
     import endpoints
     from run import ad_hoc_models
-    members = list(dict.fromkeys(m for m in bench_collections.load()[name].get("members") or []
-                                 if isinstance(m, str) and m))
+    collection = bench_collections.load()[name]
+    members = list(dict.fromkeys(m for m in collection.get("members") or [] if isinstance(m, str) and m))
+    listed = collection.get("route_by") == "order"
     if not members:
         raise LookupError(f"collection {name!r} has no members to route to")
     pictures, tools = images(ask["messages"]), bool(ask["upstream"].get("tools"))
@@ -979,7 +985,7 @@ def route_plan(name: str, ask: dict, who: str) -> dict:
             del _STICKY[k]
         conv = _STICKY.get(key)
     if conv is None or conv["alias"] not in fit:      # new, or its model cannot take this turn (an image, say)
-        ranked = route_order(fit)
+        ranked = route_order(fit, listed)
         first = next((formats.text_of(m.get("content")) for m in ask["messages"] if m.get("role") == "user"), "")
         fresh = {"conv": f"r{dt.datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}", "turns": 0, "models": [],
                  "task": " ".join(first.split())[:90], "alias": ranked[0], "order": ranked, "at": now}

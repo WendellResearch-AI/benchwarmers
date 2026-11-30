@@ -25,7 +25,8 @@ one. `reply` is what the caller reads: `all` (every answer, the default) or
 `merged` (one answer a `merger` model writes from them; empty means chosen by
 verdict record, gateway.py) or `route` (no panel: one member, picked by its
 record, gets the request as sent, tools and all, for agent clients;
-GATEWAY.md "Route mode"). A request may override it with a `:merged`,
+GATEWAY.md "Route mode"; `route_by: "order"` takes the members as listed
+instead, the first the primary). A request may override it with a `:merged`,
 `:all` or `:route` suffix on the model name, or `"bench": {"reply": ...}`
 in the body. `ad_hoc` (false unless set) keeps a collection out of everything
 that offers collections to choose from: it runs when a request names it, as an
@@ -49,6 +50,7 @@ BOUNDS = {"max_calls": (1, 10), "max_explorers": (0, 2)}   # route.py seats at m
 NAME =re.compile(r"^[a-z0-9][a-z0-9-]{1,31}$")
 PREFIX = "bench/"
 REPLIES = ("all", "merged", "route")
+ROUTE_BY = ("record", "order")       # route mode: best record first, or the members as listed
 
 
 def _read(path: pathlib.Path) -> dict:
@@ -139,7 +141,8 @@ def described(name: str, c: dict, s: dict | None = None) -> dict:
     out = {"description": c.get("description") or c.get("note", ""),
            "tags": c.get("tags", []), "members": members, "shape": c.get("shape", ""),
            "explorers": explorers_for(len(members), limits(c, s)), **own_limits(c),
-           "reply": c.get("reply") or "all", "merger": c.get("merger", ""), "ad_hoc": bool(c.get("ad_hoc"))}
+           "reply": c.get("reply") or "all", "merger": c.get("merger", ""),
+           "route_by": c.get("route_by") if c.get("route_by") in ROUTE_BY else "record", "ad_hoc": bool(c.get("ad_hoc"))}
     # What the members can handle together (metrics/catalog.py): the smallest
     # context window is what the gateway refuses above.
     try:

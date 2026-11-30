@@ -1802,13 +1802,15 @@ LONG_CONTEXT = 128_000          # the long-context tag: members known to hold at
 
 def save_collection(name: str, members, shape: str, description: str, tags=None,
                     reply: str = "all", merger: str = "", ad_hoc: bool = False, who: str = "ui",
-                    max_calls=None, max_explorers=None) -> dict:
+                    max_calls=None, max_explorers=None, route_by: str = "") -> dict:
     """Create or replace a collection. Every member must be a chat model on the
     bench (a decision model cannot answer a prompt), no more than max_calls.
     The description and tags are what an orchestrator reads on /v1/models to
     choose a collection, so they say what it is for. `ad_hoc` takes it off
     /v1/models: it runs only when a request names it. `max_calls` and
-    `max_explorers`: its own limits; None follows the gateway settings."""
+    `max_explorers`: its own limits; None follows the gateway settings.
+    `route_by`: how route mode picks its member, `record` (empty) or `order`
+    (the members as listed, the first the primary)."""
     # The name is what follows "bench/"; one typed with the prefix is taken as meant.
     name, shape = (name or "").strip().removeprefix(bench_collections.PREFIX), (shape or "").strip()
     description = " ".join((description or "").split())
@@ -1846,6 +1848,9 @@ def save_collection(name: str, members, shape: str, description: str, tags=None,
         errors.append("at most 8 tags")
     reply, merger = (reply or "all").strip(), (merger or "").strip()
     errors += bench_collections.reply_errors(reply, merger, known)
+    route_by = (route_by or "record").strip()
+    if route_by not in bench_collections.ROUTE_BY:
+        errors.append(f"route_by must be one of {', '.join(bench_collections.ROUTE_BY)}")
     if bench_collections.unreadable(bench_collections.FILE):
         errors.append("config/collections.json is not valid JSON; fix it by hand first,"
                       " or this save would replace every collection in it")
@@ -1854,7 +1859,8 @@ def save_collection(name: str, members, shape: str, description: str, tags=None,
     data = bench_collections.load()
     old = data.get(name)
     data[name] = {"members": members, "shape": shape, "description": description, "tags": tags,
-                  "reply": reply, "merger": merger, **({"ad_hoc": True} if ad_hoc else {}), **own}
+                  "reply": reply, "merger": merger, **({"route_by": route_by} if route_by != "record" else {}),
+                  **({"ad_hoc": True} if ad_hoc else {}), **own}
     _write_atomic(bench_collections.FILE, _dump(data))
     _log_change(datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
                 who, "", f"collection {name}", old, data[name])
@@ -4414,7 +4420,7 @@ def collection_list(rows: list[dict]) -> str:
                     f"<span class='k'>merger</span>{esc(row['merger'] or 'chosen by verdicts')}</span></span>"
                     if row["reply"] == "merged" else
                     "<span class='merge'><span aria-hidden='true'>→</span><span class='seat merger'>"
-                    "<span class='k'>route</span>one member, by its record</span></span>"
+                    f"<span class='k'>route</span>{'in this order' if row.get('route_by') == 'order' else 'one member, by its record'}</span></span>"
                     if row["reply"] == "route" else ""))
         t = row.get("together") or {"context_window": None, "context_unknown": [], "capabilities": [],
                                     "limits": {}, "connections": []}
@@ -4480,6 +4486,28 @@ def collections_tab() -> str:
         " aria-describedby='c-name-rules'></div>"
         "<p class='rules' id='c-name-rules'>Callers ask for <code>bench/&lt;name&gt;</code>. Say what"
         " it is for, not who is in it: members change. Lower-case letters, digits and '-'.</p>"
+        # Right after the name: it decides what the rest of the form means.
+        "<label class='field' for='c-reply'>Mode</label><select id='c-reply'>"
+        "<option value='all'>All (every answer)</option><option value='merged'>Merged</option>"
+        "<option value='route'>Route (agent mode)</option></select>"
+        "<p class='rules'>All: every seat answers and the caller gets each answer. Merged: after the"
+        " panel, one model writes a single answer saying where the seats agreed and who said what, for"
+        " a chat UI that shows one answer; every seat is still called and recorded. Route: no panel; one"
+        " member gets the request with its tools, for an agent such as Claude Code or Codex. A caller"
+        " can ask for any with <code>bench/&lt;name&gt;:all</code>, <code>:merged</code> or"
+        " <code>:route</code>.</p>"
+        # Only a merged reply has a merger, only a routed one a pick; each kept while hidden.
+        "<div id='c-merger-row' hidden><label class='field' for='c-merger'>Merger</label>"
+        "<select id='c-merger'></select>"
+        "<p class='rules'>The model that writes the merged answer, member or not. Automatic picks"
+        " the member with the best verdicts on the task's shape.</p></div>"
+        "<div id='c-route-row' hidden><label class='field' for='c-route-by'>Primary model</label>"
+        "<select id='c-route-by'><option value='record'>Best record (automatic)</option>"
+        "<option value='order'>In the members' order</option></select>"
+        "<p class='rules'>Best record: the member with the best verdicts goes first, and now and then"
+        " the one with the oldest record, so it keeps getting turns. In order: the first member is"
+        " the primary, the next takes over when it cannot (out of quota, too small for the request,"
+        " failing); set the order with the arrows on the seats under Members.</p></div>"
         # Before the members: some tags say what every member must be able to
         # do, and the list greys out the models that cannot (bench.js tagBlocks).
         "<label class='field' for='c-tags'>Tags</label>"
@@ -4520,21 +4548,10 @@ def collections_tab() -> str:
         "<p class='rules'>Empty follows the Gateway settings, shown greyed. A member out of quota stays"
         " on the collection and an explorer sits in for it until the quota is back. Max explorers 0"
         " means only the members ever run, stand-ins included.</p>"
-        "<label class='field' for='c-shape'>Explorer shape</label><select id='c-shape'></select>"
+        # Hidden when the collection's own max explorers is 0: no explorer seat to shape.
+        "<div id='c-shape-row'><label class='field' for='c-shape'>Explorer shape</label><select id='c-shape'></select>"
         "<p class='rules'>Which models may fill the explorer seats. Automatic asks a decision"
-        " model to label each prompt when one is onboarded, else general.</p>"
-        "<label class='field' for='c-reply'>Reply</label><select id='c-reply'>"
-        "<option value='all'>every answer</option><option value='merged'>merged</option>"
-        "<option value='route'>route (one member, for agents)</option></select>"
-        "<p class='rules'>Merged: after the panel, one model writes a single answer saying where the"
-        " seats agreed and who said what, for a chat UI that shows one answer; every seat is still"
-        " called and recorded. Route: no panel; one member, picked by its record, gets the request"
-        " with its tools, for an agent such as Claude Code or Codex. A caller can ask for any with"
-        " <code>bench/&lt;name&gt;:merged</code>, <code>:all</code> or <code>:route</code>.</p>"
-        # Only a merged reply has a merger; the choice is kept while hidden.
-        "<div id='c-merger-row' hidden><label class='field' for='c-merger'>Merger</label>"
-        "<select id='c-merger'></select>"
-        "<p class='rules'>Automatic picks the member with the best verdicts on the task's shape.</p></div>"
+        " model to label each prompt when one is onboarded, else general.</p></div>"
         "<label class='field' for='c-desc'>Description</label>"
         "<textarea id='c-desc' rows='2' maxlength='300'"
         " placeholder='e.g. Adversarial code review: finding bugs and broken guarantees in a diff'></textarea>"
@@ -7739,7 +7756,8 @@ class Handler(gateway.Handler):
                                                             p.get("tags"), str(p.get("reply") or ""),
                                                             str(p.get("merger") or ""), p.get("ad_hoc") is True,
                                                             max_calls=p.get("max_calls"),
-                                                            max_explorers=p.get("max_explorers")),
+                                                            max_explorers=p.get("max_explorers"),
+                                                            route_by=str(p.get("route_by") or "")),
                "/api/collection/remove": lambda p: delete_collection(str(p.get("name") or "")),
                "/api/model-facts": lambda p: save_model_facts(str(p.get("alias") or ""), p.get("facts")),
                "/api/model-options": lambda p: save_model_options(str(p.get("alias") or ""), p.get("max_tokens")),

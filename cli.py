@@ -329,6 +329,7 @@ def cmd_collection(args) -> None:
             "tags": csv(args.tags) if args.tags is not None else old.get("tags") or [],
             "reply": args.reply or old.get("reply") or "all",
             "merger": args.merger if args.merger is not None else old.get("merger") or "",
+            "route_by": old.get("route_by") or "record",
             "ad_hoc": args.ad_hoc if args.ad_hoc is not None else bool(old.get("ad_hoc"))}
     for key, given in (("max_calls", args.max_calls), ("max_explorers", args.max_explorers)):
         body[key] = old.get(key) if given is None else None if given == "default" else given

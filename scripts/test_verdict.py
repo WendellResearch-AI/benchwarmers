@@ -142,6 +142,7 @@ def ranking() -> None:
     assert gateway.route_order(["thirty", "five"]) == ["five", "thirty"]          # 5 of 5 over 10 of 30
     assert gateway.route_order(["lucky", "steady"]) == ["steady", "lucky"]        # one lucky verdict is not a record
     assert gateway.route_order(["liar", "honest"]) == ["honest", "liar"]          # a false claim counts against
+    assert gateway.route_order(["liar", "honest"], listed=True) == ["liar", "honest"]   # route_by order: as listed
     assert next(gateway.merger_candidates({}, ["liar", "honest"], "review", False)) == "honest"
     assert offload.score({}) == 0.5                                               # no verdicts: neutral
     # A useful verdict is worth the share of its claims that held: one false of ten costs a tenth.
