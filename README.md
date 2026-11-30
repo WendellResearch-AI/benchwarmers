@@ -123,7 +123,7 @@ asks, keeps every answer, takes your verdict and acts on it, in one place:
 
 ## Try it
 
-**Version 1.2.** It runs with Python 3.11 or later on Windows, macOS and
+**Version 1.3.** It runs with Python 3.11 or later on Windows, macOS and
 Linux. The app is the Python standard library: nothing else to install.
 
     pipx install benchwarmers        # or: uv tool install benchwarmers
