@@ -2787,8 +2787,11 @@
     var greyed = c.members.querySelectorAll('label.check.blocked:not(.clash):not([hidden])').length;
     var clash = c.members.querySelectorAll('label.check.clash').length;
     var paid = c.members.querySelectorAll('label.check[data-paid="1"][hidden]').length;
-    c.count.textContent = plural(n, 'member') + ' + ' + plural(ex, 'explorer') +
-      ' = ' + (n + ex) + ' calls per request' + (n && (n < 2 || n > 4) ? ' · two to four members is recommended' : '') +
+    // Route: no panel, one member answers each turn (the next only when it cannot).
+    c.count.textContent = (c.reply.value === 'route'
+      ? plural(n, 'member') + ' · 1 call per request' + (n > 1 ? ', the next member only when the one before cannot answer' : '')
+      : plural(n, 'member') + ' + ' + plural(ex, 'explorer') + ' = ' + (n + ex) + ' calls per request' +
+        (n && (n < 2 || n > 4) ? ' · two to four members is recommended' : '')) +
       (shown.length < rows.length ? ' · showing ' + shown.length + ' of ' + rows.length + ' models' : '') +
       (paid ? ' (' + paid + ' paid hidden by the free tag)' : '') +
       (greyed ? ' · ' + greyed + ' greyed out by the tags (hover one for why)' : '') +
